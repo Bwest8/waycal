@@ -17,7 +17,7 @@ Written in Rust with GTK4 and `gtk4-layer-shell` so the popup anchors itself to 
 - **Two looks:** press `s` to swap between a sharp-cornered, bordered "Omarchy" style and a soft rounded style. Your choice is remembered between launches
 - **Toggle-click:** clicking the Waybar icon while the popup is open closes it
 - **Anchored** just below the bar, horizontally centered, no config file hacks
-- **Dark theme** with a sage-green accent, monospace font. Self-contained CSS — no theme integration or external dependencies to worry about.
+- **Dark theme** with a sage-green accent, monospace font. On Omarchy, waycal automatically picks up the current theme colors from `~/.config/omarchy/current/theme/colors.toml` when available.
 
 ## Requirements
 

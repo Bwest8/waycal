@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 const APP_ID: &str = "com.forrestknight.waycal";
 
-const CSS: &str = r#"
+const DEFAULT_CSS: &str = r#"
 window.waycal {
     background: transparent;
 }
@@ -63,6 +64,128 @@ window.waycal {
     border-top: 1px solid rgba(143, 188, 143, 0.18);
 }
 "#;
+
+#[derive(Clone)]
+struct ThemeColors {
+    background: String,
+    foreground: String,
+    accent: String,
+    muted: String,
+    selection_foreground: String,
+}
+
+impl ThemeColors {
+    fn from_omarchy() -> Option<Self> {
+        let path = omarchy_colors_path()?;
+        let contents = std::fs::read_to_string(path).ok()?;
+        let colors = parse_hex_colors(&contents);
+
+        let background = colors.get("background")?.clone();
+        let foreground = colors.get("foreground")?.clone();
+        let accent = colors.get("accent")?.clone();
+        let muted = colors
+            .get("color8")
+            .cloned()
+            .unwrap_or_else(|| foreground.clone());
+        let selection_foreground = colors
+            .get("selection_foreground")
+            .cloned()
+            .unwrap_or_else(|| background.clone());
+
+        Some(Self {
+            background,
+            foreground,
+            accent,
+            muted,
+            selection_foreground,
+        })
+    }
+
+    fn css_overrides(&self) -> String {
+        let rounded_background = rgba(&self.background, 0.96);
+        let footer_border = rgba(&self.accent, 0.18);
+        let background = &self.background;
+        let foreground = &self.foreground;
+        let accent = &self.accent;
+        let muted = &self.muted;
+        let selection_foreground = &self.selection_foreground;
+
+        format!(
+            r#"
+.waycal-root {{
+    background-color: {background};
+    border-color: {accent};
+    color: {foreground};
+}}
+.waycal-root.rounded {{
+    background-color: {rounded_background};
+    border-color: {accent};
+}}
+.waycal-weekday {{
+    color: {accent};
+}}
+.waycal-day.today {{
+    background-color: {accent};
+    color: {selection_foreground};
+}}
+.waycal-footer {{
+    color: {muted};
+    border-top-color: {footer_border};
+}}
+"#
+        )
+    }
+}
+
+fn themed_css() -> String {
+    let mut css = DEFAULT_CSS.to_string();
+    if let Some(theme) = ThemeColors::from_omarchy() {
+        css.push_str(&theme.css_overrides());
+    }
+    css
+}
+
+fn omarchy_colors_path() -> Option<PathBuf> {
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(config_home.join("omarchy/current/theme/colors.toml"))
+}
+
+fn parse_hex_colors(contents: &str) -> HashMap<String, String> {
+    contents
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.starts_with('#') {
+                return None;
+            }
+
+            let (key, value) = line.split_once('=')?;
+            let value = parse_quoted_value(value.trim())?;
+            is_hex_color(value).then(|| (key.trim().to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+fn parse_quoted_value(value: &str) -> Option<&str> {
+    let value = value.strip_prefix('"')?;
+    let end = value.find('"')?;
+    Some(&value[..end])
+}
+
+fn is_hex_color(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn rgba(hex: &str, alpha: f32) -> String {
+    let parse = |range| u8::from_str_radix(&hex[range], 16).ok();
+    if let (Some(r), Some(g), Some(b)) = (parse(1..3), parse(3..5), parse(5..7)) {
+        format!("rgba({r}, {g}, {b}, {alpha})")
+    } else {
+        hex.to_string()
+    }
+}
 
 #[derive(Clone, Copy)]
 struct ViewDate {
@@ -145,7 +268,7 @@ fn main() -> glib::ExitCode {
 
 fn load_css() {
     let provider = gtk4::CssProvider::new();
-    provider.load_from_string(CSS);
+    provider.load_from_string(&themed_css());
     if let Some(display) = gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
             &display,
